@@ -202,7 +202,7 @@ engagement_long |>
 
 ### GitHub Page
 
-<https://daisyxhernandez20-oss.github.io/M06-Reflection/Hernandez-Daisy-M06-Reflection-Essay.html>
+<https://daisyxhernandez20-oss.github.io/M06-Reflection/>
 
 ### GitHub Repo
 

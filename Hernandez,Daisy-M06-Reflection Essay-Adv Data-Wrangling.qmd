@@ -1,0 +1,210 @@
+---
+title: "M06-Reflection Essay-Advanced Data Wrangling"
+author: "Daisy Hernandez"
+date: today
+format: 
+  html: 
+    toc: true
+    toc-depth: 4
+    toc-expand: true
+    number-sections: true
+    code-link: true
+    code-tools: true
+    code-overflow: wrap
+    embed-resources: true
+    theme: cosmo
+editor: visual
+execute: 
+  freeze: auto
+  warning: false
+  message: false
+---
+
+```{r setup}
+#| echo: false
+library(dplyr)
+library(tidyr)
+library(tibble)
+library(ggplot2)
+library(knitr)
+```
+
+# Impressions of Revealjs
+
+> In Step 1, you learned how to design stunning presentation slides with Quarto. What's your impression of the Revealjs presentation? Describe its capabilities as you learned from the presentations. What are its strengths and weaknesses compared with PPT?
+
+Coming from a communications and social media background, I usually build visuals in Canva, so Revealjs felt like a different way of thinking about slides. Instead of designing each slide by hand, I write the content in a Quarto document and the slides are generated from the code, the text, and the charts all at once. Revealjs can run live R output, show syntax highlighted code, use speaker notes, add incremental bullets and transitions, and publish as a web page that opens on any browser or phone.
+
+Its biggest strength compared with PowerPoint is reproducibility. If the data changes, I re-render the deck and every chart updates on its own, so I never have to screenshot a plot and paste it onto a slide again. It also lives on GitHub with version history, which makes group work easier to track.
+
+The weakness is that visual polish takes more effort. In PowerPoint or Canva I can drag a box exactly where I want it, but in Revealjs I need to learn CSS and Quarto layout options to get the same control. It is also harder to hand off to someone who does not code, like a volunteer at a nonprofit who just wants to edit one slide.
+
+**Revealjs vs. PowerPoint at a glance:**
+
+- **Strengths:** reproducible charts, live code output, version control on GitHub, opens in any browser
+- **Weaknesses:** steeper learning curve, needs CSS for precise styling, harder for non-coders to edit
+
+# The Published Deck
+
+> In Step 2, you were asked to create a Revealjs presentation. Provide a link to the presentation you published on the web. Add at least one reproducible chart or table in the presentation. Briefly describe what the presentation is about. What did you learn from the experience of the Revealjs presentation?
+
+**Published presentation:** <https://daisyxhernandez20-oss.github.io/M06-Reflection/M06-AO4-Deck.html>
+
+My presentation, "Who Sticks Around?", supports our Culminating Experience Project with the Glendora Education Foundation (GEF), "From Membership to Mission." I own Analytics Objective 4, which compares digital engagement and giving behavior across three groups: existing donors, newly acquired October members from the Adopt a STEAM Lab drive, and engaged non-members. The deck walks through the problem, my objective, how we track the donor journey with UTM links, QR codes, and the CRM, and then shows the findings.
+
+The deck includes three reproducible outputs built from code inside the presentation:
+
+1.  A faceted bar chart of average email opens, link clicks, and event RSVP rate by segment
+2.  A GivingTuesday results table showing contacts, give rate, and average gift by segment
+3.  A follow up chart showing who has not given yet, broken out by entry channel
+
+::: callout-note
+The deck uses illustrative synthetic data to demonstrate the workflow. Real GEF campaign and CRM data is still being collected, and this is flagged on the data slide.
+:::
+
+The main thing I learned is that the deck and the analysis grow together. When I adjusted a table, I only changed one line of code and re-rendered, and every slide stayed in sync. I also learned small details matter, like keeping the closing backticks of a code chunk on their own line, or the whole slide breaks. Finally, showing the code behind a chart builds trust with a client, because they can see exactly where each number came from.
+
+# Advanced Wrangling
+
+> My advanced wrangling lecture in Step 3 introduced new concepts, including how to join relational databases. Pick three different functions, each from a different category. Describe when to use them and give one coding example along with an output for each function. To clarify, you are expected to do literate programming to weave your narratives with the code.
+
+For this section I use illustrative synthetic data shaped like my AO4 problem.[^1] The `people` table has one row per contact with their segment, the tracking code they came in through, and their engagement (email opens, link clicks, and whether they RSVP'd to Sip and Support). The `gifts` table holds GivingTuesday gifts, and it is a separate table the same way it would be in a real CRM.
+
+[^1]: The synthetic data is generated in R with a fixed random seed, so every result below is fully reproducible.
+
+```{r}
+set.seed(1208)
+n <- 600
+segments <- c("Existing Donor", "October Member", "Engaged Non-Member")
+source_medium <- c("email_newsletter", "instagram_organic", "facebook_paid", "qr_flyer")
+campaigns <- c("adopt-steam-lab", "givingtuesday", "sip-and-support")
+
+people <- tibble(
+  person_id     = 1:n,
+  segment       = sample(segments, n, replace = TRUE, prob = c(0.30, 0.40, 0.30)),
+  tracking_code = paste(
+    sample(source_medium, n, replace = TRUE, prob = c(0.35, 0.25, 0.20, 0.20)),
+    sample(campaigns, n, replace = TRUE),
+    sep = "_"
+  )
+) |>
+  mutate(
+    email_opens = rpois(n, case_when(
+      segment == "Existing Donor" ~ 6,
+      segment == "October Member" ~ 4,
+      TRUE                        ~ 3
+    )),
+    link_clicks = rpois(n, case_when(
+      segment == "Existing Donor" ~ 2.0,
+      segment == "October Member" ~ 1.5,
+      TRUE                        ~ 1.0
+    )),
+    event_rsvp = rbinom(n, 1, case_when(
+      segment == "Existing Donor" ~ 0.35,
+      segment == "October Member" ~ 0.25,
+      TRUE                        ~ 0.15
+    ))
+  )
+
+gifts <- people |>
+  mutate(give_p = case_when(
+    segment == "Existing Donor" ~ 0.45,
+    segment == "October Member" ~ 0.25,
+    TRUE                        ~ 0.10
+  )) |>
+  filter(rbinom(n(), 1, give_p) == 1) |>
+  transmute(
+    person_id,
+    gift_amount = round(rlnorm(n(), meanlog = 3.7, sdlog = 0.5), 2)
+  )
+
+head(people)
+head(gifts)
+```
+
+## separate_wider_delim()
+
+The `separate_wider_delim()` function from tidyr belongs to the column splitting category. You use it when one column packs several pieces of information together with a separator and you need each piece in its own column. This matters for my objective because our tracking codes combine the source, medium, and campaign in one string, and I need them apart to compare channels.
+
+```{r}
+people_tracked <- people |>
+  separate_wider_delim(
+    tracking_code,
+    delim = "_",
+    names = c("utm_source", "utm_medium", "utm_campaign")
+  )
+
+people_tracked |>
+  select(person_id, segment, utm_source, utm_medium, utm_campaign) |>
+  head()
+```
+
+Now each part of the code is its own variable, so I can group by `utm_source` or filter to one campaign without writing string logic every time.
+
+## anti_join()
+
+The `anti_join()` function belongs to the filtering joins category. You use it when you want to keep the rows in one table that have **no** match in another table, without adding any columns from the second table. Its partner, `semi_join()`, does the opposite and keeps only the rows that do match. For GEF, `anti_join()` answers a practical question: who has not given on GivingTuesday yet and should get a follow up before Sip and Support?
+
+```{r}
+#| label: tbl-notgiven
+#| tbl-cap: "Contacts with no GivingTuesday gift yet, by segment (illustrative)."
+not_yet_given <- people_tracked |>
+  anti_join(gifts, by = "person_id")
+
+not_yet_given |>
+  count(segment, name = "no_gift_yet") |>
+  left_join(count(people_tracked, segment, name = "total"), by = "segment") |>
+  mutate(share_no_gift = no_gift_yet / total) |>
+  kable(
+    col.names = c("Segment", "No gift yet", "Total contacts", "Share with no gift"),
+    digits = 2
+  )
+```
+
+@tbl-notgiven turns a join into a follow up list. A volunteer could export `not_yet_given` straight into an email tool and send a different message to each segment, which fits our goal of building something a small team can run without technical help.
+
+## pivot_longer()
+
+The `pivot_longer()` function belongs to the reshaping category. You use it when values that belong to the same idea are spread across several columns and you want them stacked into one column so you can group, summarize, or plot them together. Here my three engagement measures sit in separate columns, so I pivot them into a single `metric` column to compare all three across segments in one chart.
+
+```{r}
+#| label: fig-engagement
+#| fig-cap: "Average engagement by segment and metric (illustrative)."
+engagement_long <- people_tracked |>
+  select(person_id, segment, email_opens, link_clicks, event_rsvp) |>
+  pivot_longer(
+    cols      = c(email_opens, link_clicks, event_rsvp),
+    names_to  = "metric",
+    values_to = "value"
+  )
+
+head(engagement_long)
+
+engagement_long |>
+  group_by(segment, metric) |>
+  summarise(avg_value = mean(value), .groups = "drop") |>
+  ggplot(aes(x = segment, y = avg_value, fill = segment)) +
+  geom_col(show.legend = FALSE) +
+  facet_wrap(~ metric, scales = "free_y") +
+  labs(x = NULL, y = "Average per contact") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 30, hjust = 1))
+```
+
+@fig-engagement shows why reshaping is worth it. Without `pivot_longer()` I would need three separate summaries and three separate charts, but in long format one `group_by()` and one `facet_wrap()` cover every metric. In this sample data, existing donors engage the most on every measure and October members sit in the middle, which is the gap my objective is designed to measure with real GEF data.
+
+# Appendix
+
+::: panel-tabset
+### Published Deck
+
+<https://daisyxhernandez20-oss.github.io/M06-Reflection/M06-AO4-Deck.html>
+
+### GitHub Page
+
+<https://daisyxhernandez20-oss.github.io/M06-Reflection/Hernandez-Daisy-M06-Reflection-Essay.html>
+
+### GitHub Repo
+
+<https://github.com/daisyxhernandez20-oss/M06-Reflection>
+:::

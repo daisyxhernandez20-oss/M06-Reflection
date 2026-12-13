@@ -1,0 +1,232 @@
+---
+title: "Who Sticks Around?"
+subtitle: "AO4: Digital Engagement and Giving Across GEF Donor Segments"
+author: "Daisy Hernandez"
+date: today
+format:
+  revealjs:
+    theme: simple
+    slide-number: true
+    transition: slide
+    embed-resources: true
+    code-fold: true
+    footer: "From Membership to Mission | Glendora Education Foundation"
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r setup}
+library(dplyr)
+library(tidyr)
+library(tibble)
+library(ggplot2)
+library(knitr)
+
+set.seed(1208)
+n <- 600
+segments <- c("Existing Donor", "October Member", "Engaged Non-Member")
+source_medium <- c("email_newsletter", "instagram_organic", "facebook_paid", "qr_flyer")
+campaigns <- c("adopt-steam-lab", "givingtuesday", "sip-and-support")
+
+people <- tibble(
+  person_id     = 1:n,
+  segment       = sample(segments, n, replace = TRUE, prob = c(0.30, 0.40, 0.30)),
+  tracking_code = paste(
+    sample(source_medium, n, replace = TRUE, prob = c(0.35, 0.25, 0.20, 0.20)),
+    sample(campaigns, n, replace = TRUE),
+    sep = "_"
+  )
+) |>
+  mutate(
+    email_opens = rpois(n, case_when(
+      segment == "Existing Donor" ~ 6,
+      segment == "October Member" ~ 4,
+      TRUE                        ~ 3
+    )),
+    link_clicks = rpois(n, case_when(
+      segment == "Existing Donor" ~ 2.0,
+      segment == "October Member" ~ 1.5,
+      TRUE                        ~ 1.0
+    )),
+    event_rsvp = rbinom(n, 1, case_when(
+      segment == "Existing Donor" ~ 0.35,
+      segment == "October Member" ~ 0.25,
+      TRUE                        ~ 0.15
+    ))
+  ) |>
+  separate_wider_delim(
+    tracking_code,
+    delim = "_",
+    names = c("utm_source", "utm_medium", "utm_campaign")
+  )
+
+gifts <- people |>
+  mutate(give_p = case_when(
+    segment == "Existing Donor" ~ 0.45,
+    segment == "October Member" ~ 0.25,
+    TRUE                        ~ 0.10
+  )) |>
+  filter(rbinom(n(), 1, give_p) == 1) |>
+  transmute(
+    person_id,
+    gift_amount = round(rlnorm(n(), meanlog = 3.7, sdlog = 0.5), 2)
+  )
+
+seg_colors <- c(
+  "Existing Donor"     = "#2E6F95",
+  "October Member"     = "#F2A541",
+  "Engaged Non-Member" = "#8AA399"
+)
+```
+
+# The Problem
+
+## A $25 Sign Up Is Not a Donor Yet
+
+::: incremental
+- GEF's October **Adopt a STEAM Lab** drive brought in new $25 members
+- One gift does not mean someone will give again
+- GEF runs on volunteers and one staff member, so follow up has to be simple
+:::
+
+::: notes
+The core question is whether October members behave more like loyal donors or more like people who signed up once and disappeared.
+:::
+
+## My Objective (AO4)
+
+> Compare digital engagement and giving behavior across **existing donors**, **newly acquired October members**, and **engaged non-members**.
+
+::: columns
+::: {.column width="33%"}
+**Existing Donors**
+
+Gave before October
+:::
+
+::: {.column width="33%"}
+**October Members**
+
+Joined through the $25 drive
+:::
+
+::: {.column width="33%"}
+**Engaged Non-Members**
+
+Open and click, but have not joined
+:::
+:::
+
+# Methods
+
+## How We Track the Journey
+
+| Step | Tool | What it tells us |
+|------|------|------------------|
+| Entry | UTM links and QR codes | Which channel brought them in |
+| Engagement | Email platform | Opens, clicks, RSVPs |
+| Giving | CRM gift records | Who gave on GivingTuesday |
+| Retention | Sip and Support RSVP | Who stays engaged into March |
+
+## About the Data
+
+::: callout-note
+This deck uses **illustrative synthetic data** to show the analysis workflow. Real GEF campaign and CRM data is still being collected, and every chart will update automatically when it replaces the sample.
+:::
+
+```{r}
+#| echo: true
+#| code-fold: true
+#| code-summary: "Peek at the data"
+people |>
+  select(person_id, segment, utm_source, email_opens, link_clicks, event_rsvp) |>
+  head(5) |>
+  kable()
+```
+
+# Findings
+
+## Engagement by Segment
+
+```{r}
+#| fig-width: 10
+#| fig-height: 4.5
+people |>
+  select(segment, email_opens, link_clicks, event_rsvp) |>
+  pivot_longer(-segment, names_to = "metric", values_to = "value") |>
+  mutate(metric = recode(metric,
+    email_opens = "Email Opens",
+    link_clicks = "Link Clicks",
+    event_rsvp  = "Event RSVP Rate"
+  )) |>
+  group_by(segment, metric) |>
+  summarise(avg_value = mean(value), .groups = "drop") |>
+  ggplot(aes(x = segment, y = avg_value, fill = segment)) +
+  geom_col(show.legend = FALSE) +
+  facet_wrap(~ metric, scales = "free_y") +
+  scale_fill_manual(values = seg_colors) +
+  labs(x = NULL, y = "Average per contact") +
+  theme_minimal(base_size = 14) +
+  theme(axis.text.x = element_text(angle = 20, hjust = 1))
+```
+
+::: notes
+October members sit between existing donors and non-members on every metric. That middle position is the opportunity.
+:::
+
+## GivingTuesday Results
+
+```{r}
+people |>
+  left_join(gifts, by = "person_id") |>
+  group_by(segment) |>
+  summarise(
+    Contacts     = n(),
+    `Gave`       = sum(!is.na(gift_amount)),
+    `Give Rate`  = scales::percent(mean(!is.na(gift_amount)), accuracy = 1),
+    `Avg Gift`   = scales::dollar(mean(gift_amount, na.rm = TRUE))
+  ) |>
+   rename(Segment = segment) |>
+  kable(align = "lcccc")
+```
+
+## Who Needs a Follow Up?
+
+```{r}
+#| fig-width: 10
+#| fig-height: 4.5
+people |>
+  anti_join(gifts, by = "person_id") |>
+  count(segment, utm_source) |>
+  ggplot(aes(x = utm_source, y = n, fill = segment)) +
+  geom_col(position = "dodge") +
+  scale_fill_manual(values = seg_colors) +
+  labs(x = "Entry channel", y = "Contacts with no gift yet", fill = NULL) +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "top")
+```
+
+::: notes
+This is the follow up list for Sip and Support, broken out by the channel each person came in through.
+:::
+
+# Next Steps
+
+## Recommendations
+
+::: incremental
+1. **Nurture October members first.** They are engaged but not yet repeat givers.
+2. **Send messages by segment.** Thank existing donors, invite members, and convert non-members.
+3. **Keep tracking simple.** Use the same UTM codes in every campaign so volunteers can run reports.
+4. **Swap in real data** once GEF's CRM export is ready.
+:::
+
+## Thank You
+
+**Daisy Hernandez**
+
+MSDM | Cal Poly Pomona
+
+[GitHub](https://github.com/daisyxhernandez20-oss)
